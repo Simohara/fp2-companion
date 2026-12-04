@@ -57,6 +57,16 @@ def _candidate_model(model: str | None) -> bool:
     return model in FP2_MODELS or (isinstance(model, str) and model.startswith("PS-"))
 
 
+def is_main_device(device: Any) -> bool:
+    """Whether a registry device is a device of its own, which has a model.
+
+    Since Home Assistant 2026.12 the registry also holds child devices, such
+    as one per outlet of a HomeKit power strip. They have no model: reading
+    it logs a warning, and fails from 2027.9. An FP2 is never one.
+    """
+    return isinstance(device, dr.DeviceEntry)
+
+
 class HassFp2Companion(Fp2Companion):
     """The app, running inside Home Assistant."""
 
@@ -93,7 +103,7 @@ class HassFp2Companion(Fp2Companion):
         if event.data["action"] not in ("create", "update") or self._stopping:
             return
         device = dr.async_get(self.hass).async_get(event.data["device_id"])
-        if device is None or not _candidate_model(device.model):
+        if not is_main_device(device) or not _candidate_model(device.model):
             return
         if not self._is_homekit(device):
             return
@@ -297,6 +307,8 @@ class HassFp2Companion(Fp2Companion):
         rows: dict[str, dict[str, Any]] = {}
         for entry in self.hass.config_entries.async_entries(HOMEKIT_DOMAIN):
             for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+                if not is_main_device(device):
+                    continue
                 model = device.model
                 if not _candidate_model(model):
                     continue
