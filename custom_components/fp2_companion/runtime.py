@@ -29,7 +29,7 @@ from homeassistant.helpers.event import (
 from homeassistant.util.async_ import run_callback_threadsafe
 
 from .aqara_cloud import did_from_serial
-from .companion import Fp2Companion, parse_discovery
+from .companion import FP2_MODELS, Fp2Companion, parse_discovery
 
 _LOGGER = logging.getLogger(__package__)
 
@@ -50,6 +50,11 @@ LOOP_TIMEOUT = 30
 RESCAN_DELAY = 10
 
 LiveListener = Callable[[dict[str, Any]], None]
+
+
+def _candidate_model(model: str | None) -> bool:
+    # Keep other PS variants in the scan so unknown_fp2_models can report them.
+    return model in FP2_MODELS or (isinstance(model, str) and model.startswith("PS-"))
 
 
 class HassFp2Companion(Fp2Companion):
@@ -88,9 +93,7 @@ class HassFp2Companion(Fp2Companion):
         if event.data["action"] not in ("create", "update") or self._stopping:
             return
         device = dr.async_get(self.hass).async_get(event.data["device_id"])
-        if device is None or not (
-            isinstance(device.model, str) and device.model.startswith("PS-")
-        ):
+        if device is None or not _candidate_model(device.model):
             return
         if not self._is_homekit(device):
             return
@@ -281,7 +284,7 @@ class HassFp2Companion(Fp2Companion):
 
     # -------------------------------------------------------------- discovery
     def find_devices(self) -> list[dict[str, Any]]:
-        """Every Aqara PS device of the HomeKit Device integration, with its
+        """Every candidate FP2 of the HomeKit Device integration, with its
         serial, model, original name, current name and area."""
         return run_callback_threadsafe(self.hass.loop, self._find_devices).result(
             LOOP_TIMEOUT
@@ -295,7 +298,7 @@ class HassFp2Companion(Fp2Companion):
         for entry in self.hass.config_entries.async_entries(HOMEKIT_DOMAIN):
             for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
                 model = device.model
-                if not (isinstance(model, str) and model.startswith("PS-")):
+                if not _candidate_model(model):
                     continue
                 area = areas.async_get_area(device.area_id) if device.area_id else None
                 # `original` is the name the integration gave the device, which
